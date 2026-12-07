@@ -12,6 +12,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -118,17 +119,68 @@ class MediaService {
     final files = await _picker.pickMultipleMedia(imageQuality: 88);
     if (files.isEmpty) return const [];
     final paths = <String>[];
+    final androidSdk = Platform.isAndroid
+        ? (await DeviceInfoPlugin().androidInfo).version.sdkInt
+        : null;
+    await _requestLegacyDownloadsPermission(androidSdk);
     for (final file in files) {
       final basename = p.basenameWithoutExtension(file.path);
       final extension = p.extension(file.path).replaceFirst('.', '');
-      final target = await FileSaver.instance.saveFile(
-        name: '${DateTime.now().microsecondsSinceEpoch}_$basename',
-        filePath: file.path,
-        fileExtension: extension,
-      );
-      paths.add(target);
+      final name = '${DateTime.now().microsecondsSinceEpoch}_$basename';
+      final target = Platform.isAndroid
+          ? await FileSaver.instance.saveToDownloads(
+              name: name,
+              filePath: file.path,
+              fileExtension: extension,
+              mimeType: _mediaMimeType(extension),
+              customMimeType: _customMediaMimeType(extension),
+              subfolder: 'Fieldnote',
+            )
+          : await FileSaver.instance.saveFile(
+              name: name,
+              filePath: file.path,
+              fileExtension: extension,
+            );
+      if (target == null) {
+        throw StateError('Could not save ${p.basename(file.path)}.');
+      }
+      paths.add('${p.basename(file.path)}\n$target');
     }
     return paths;
+  }
+
+  MimeType _mediaMimeType(String extension) =>
+      switch (extension.toLowerCase()) {
+        'jpg' || 'jpeg' => MimeType.jpeg,
+        'png' => MimeType.png,
+        'gif' => MimeType.gif,
+        'webp' => MimeType.webp,
+        'heic' => MimeType.heic,
+        'heif' => MimeType.heif,
+        'mp4' => MimeType.mp4Video,
+        'webm' => MimeType.webm,
+        'mpeg' || 'mpg' => MimeType.mpeg,
+        'avi' => MimeType.avi,
+        'mov' || 'm4v' || '3gp' || '3g2' => MimeType.custom,
+        _ => MimeType.other,
+      };
+
+  String? _customMediaMimeType(String extension) =>
+      switch (extension.toLowerCase()) {
+        'mov' => 'video/quicktime',
+        'm4v' => 'video/x-m4v',
+        '3gp' => 'video/3gpp',
+        '3g2' => 'video/3gpp2',
+        _ => null,
+      };
+
+  Future<void> _requestLegacyDownloadsPermission(int? androidSdk) async {
+    if (androidSdk != null && androidSdk < 29) {
+      final permission = await Permission.storage.request();
+      if (!permission.isGranted) {
+        throw StateError('Allow storage access to save media in Downloads.');
+      }
+    }
   }
 }
 
@@ -171,12 +223,31 @@ class ExportService {
     if (kIsWeb) {
       throw UnsupportedError('CSV export is available on Android and iOS.');
     }
-    final path = await FileSaver.instance.saveAs(
-      name: 'remoteward_feedback_$now',
-      bytes: Uint8List.fromList(utf8.encode(content)),
-      fileExtension: 'csv',
-      mimeType: MimeType.csv,
-    );
+    final name = 'fieldnote_feedback_$now';
+    final bytes = Uint8List.fromList(utf8.encode(content));
+    final androidSdk = Platform.isAndroid
+        ? (await DeviceInfoPlugin().androidInfo).version.sdkInt
+        : null;
+    if (androidSdk != null && androidSdk < 29) {
+      final permission = await Permission.storage.request();
+      if (!permission.isGranted) {
+        throw StateError('Allow storage access to save the CSV in Downloads.');
+      }
+    }
+    final path = Platform.isAndroid
+        ? await FileSaver.instance.saveToDownloads(
+            name: name,
+            bytes: bytes,
+            fileExtension: 'csv',
+            mimeType: MimeType.csv,
+            subfolder: 'Fieldnote',
+          )
+        : await FileSaver.instance.saveAs(
+            name: name,
+            bytes: bytes,
+            fileExtension: 'csv',
+            mimeType: MimeType.csv,
+          );
     if (path == null) throw StateError('CSV save was cancelled.');
     return path;
   }

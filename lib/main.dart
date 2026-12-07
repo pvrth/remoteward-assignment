@@ -24,23 +24,66 @@ class MyApp extends StatelessWidget {
   const MyApp({super.key});
   @override
   Widget build(BuildContext context) => BlocProvider(
-    create: (_) =>
-        AppBloc(di(), di(), di(), di(), di())
-          ..add(Booted(di<AuthService>().currentUser?.email)),
+    create: (_) {
+      final auth = di<AuthService>();
+      final user = auth.currentUser;
+      return AppBloc(di(), di(), di(), di(), di())
+        ..add(Booted(user?.email ?? user?.uid));
+    },
     child: MaterialApp(
       title: 'Fieldnote · Feedback',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
-        scaffoldBackgroundColor: const Color(0xffF7F8F4),
+        scaffoldBackgroundColor: const Color(0xffFFFAF5),
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xff315C4C),
+          seedColor: const Color(0xffB85E2A),
           brightness: Brightness.light,
         ),
-        fontFamily: 'sans-serif',
+        fontFamily: 'DMSans',
+        textTheme: ThemeData.light().textTheme
+            .apply(fontFamily: 'DMSans')
+            .copyWith(
+              displayLarge: const TextStyle(
+                fontFamily: 'Newsreader',
+                fontWeight: FontWeight.w500,
+                letterSpacing: -1.1,
+              ),
+              displayMedium: const TextStyle(
+                fontFamily: 'Newsreader',
+                fontWeight: FontWeight.w500,
+                letterSpacing: -.8,
+              ),
+              headlineLarge: const TextStyle(
+                fontFamily: 'Newsreader',
+                fontWeight: FontWeight.w500,
+                letterSpacing: -.7,
+              ),
+              headlineMedium: const TextStyle(
+                fontFamily: 'Newsreader',
+                fontWeight: FontWeight.w500,
+                letterSpacing: -.5,
+              ),
+              titleLarge: const TextStyle(
+                fontFamily: 'DMSans',
+                fontWeight: FontWeight.w700,
+              ),
+              bodyLarge: const TextStyle(
+                fontFamily: 'DMSans',
+                fontWeight: FontWeight.w400,
+              ),
+              bodyMedium: const TextStyle(
+                fontFamily: 'DMSans',
+                fontWeight: FontWeight.w400,
+              ),
+              labelLarge: const TextStyle(
+                fontFamily: 'DMSans',
+                fontWeight: FontWeight.w600,
+              ),
+            ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
-          fillColor: const Color(0xffF5F6F2),
+          fillColor: const Color(0xffFFFAF5),
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 16,
             vertical: 16,
@@ -51,11 +94,11 @@ class MyApp extends StatelessWidget {
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(color: Color(0xffE8EBE5)),
+            borderSide: const BorderSide(color: Color(0xffEFE3D8)),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(color: Color(0xff315C4C), width: 1.5),
+            borderSide: const BorderSide(color: Color(0xffB85E2A), width: 1.5),
           ),
         ),
       ),

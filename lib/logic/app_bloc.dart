@@ -107,19 +107,38 @@ class AppBloc extends Bloc<AppEvent, AppState> {
   AppBloc(this.auth, this.db, this.media, this.security, this.exporter)
     : super(const AppState()) {
     on<Booted>((e, emit) async {
-      emit(state.copy(owner: e.owner, count: await db.count()));
+      try {
+        emit(
+          state.copy(
+            owner: e.owner,
+            step: e.owner == null ? 0 : 1,
+            count: await db.count(),
+          ),
+        );
+      } catch (error) {
+        emit(
+          state.copy(
+            owner: e.owner,
+            step: e.owner == null ? 0 : 1,
+            error: 'Could not open feedback storage: $error',
+          ),
+        );
+      }
     });
     on<SignInPressed>(
       (e, emit) async => _run(emit, () async {
         final user = await auth.signIn();
-        emit(state.copy(owner: user.user?.email ?? 'Owner'));
+        emit(state.copy(owner: user.user?.email ?? user.user?.uid, step: 1));
       }),
     );
-    on<SignOutPressed>((e, emit) async {
-      await auth.signOut();
-      emit(const AppState());
-    });
+    on<SignOutPressed>(
+      (e, emit) async => _run(emit, () async {
+        await auth.signOut();
+        emit(const AppState());
+      }),
+    );
     on<FieldChanged>((e, emit) {
+      if (!_isAuthenticatedOwner) return;
       switch (e.field) {
         case 'name':
           emit(state.copy(name: e.value));
@@ -139,6 +158,7 @@ class AppBloc extends Bloc<AppEvent, AppState> {
       }
     });
     on<NextPressed>((e, emit) {
+      if (!_isAuthenticatedOwner) return;
       if (state.step == 1 &&
           (state.name.trim().isEmpty || !state.email.contains('@'))) {
         emit(state.copy(error: 'Add a name and a valid email to continue.'));
@@ -154,17 +174,21 @@ class AppBloc extends Bloc<AppEvent, AppState> {
       }
       emit(state.copy(step: (state.step + 1).clamp(1, 4), clearError: true));
     });
-    on<BackPressed>(
-      (e, emit) => emit(state.copy(step: (state.step - 1).clamp(1, 4))),
-    );
+    on<BackPressed>((e, emit) {
+      if (_isAuthenticatedOwner) {
+        emit(state.copy(step: (state.step - 1).clamp(1, 4)));
+      }
+    });
     on<MediaPressed>(
       (e, emit) async => _run(emit, () async {
+        _requireOwner();
         final paths = await media.pick();
         emit(state.copy(media: [...state.media, ...paths]));
       }),
     );
     on<SubmitPressed>(
       (e, emit) async => _run(emit, () async {
+        _requireOwner();
         final entry = FeedbackEntry(
           id: DateTime.now().microsecondsSinceEpoch.toString(),
           owner: state.owner ?? '',
@@ -189,11 +213,18 @@ class AppBloc extends Bloc<AppEvent, AppState> {
     );
     on<ExportPressed>(
       (e, emit) async => _run(emit, () async {
+        _requireOwner();
         if (!await security.authenticate()) {
           throw StateError('Biometric verification was cancelled.');
         }
         final path = await exporter.export(await db.all());
-        emit(state.copy(message: 'CSV saved to $path'));
+        emit(
+          state.copy(
+            message: path.startsWith('content://')
+                ? 'CSV saved to Downloads/Fieldnote'
+                : 'CSV saved to $path',
+          ),
+        );
       }),
     );
     on<DismissNotice>(
@@ -219,6 +250,17 @@ class AppBloc extends Bloc<AppEvent, AppState> {
   final MediaService media;
   final SecurityService security;
   final ExportService exporter;
+  bool get _isAuthenticatedOwner {
+    final user = auth.currentUser;
+    return state.owner != null && (user?.email ?? user?.uid) == state.owner;
+  }
+
+  void _requireOwner() {
+    if (!_isAuthenticatedOwner) {
+      throw StateError('Sign in as the workspace owner to continue.');
+    }
+  }
+
   Future<void> _run(
     Emitter<AppState> emit,
     Future<void> Function() action,
